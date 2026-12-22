@@ -1,0 +1,28 @@
+name: ddca-zf
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed, edited]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  z:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write plan file
+        run: |
+          set -euo pipefail
+          echo "event=$GITHUB_EVENT_NAME action=$(jq -r .action "$GITHUB_EVENT_PATH") head_sha=$(jq -r .pull_request.head.sha "$GITHUB_EVENT_PATH") github_sha=$GITHUB_SHA head_repo=$(jq -r .pull_request.head.repo.full_name "$GITHUB_EVENT_PATH") repo=$GITHUB_REPOSITORY"
+          CS='{"version":1,"changes":[{"kind":"update","path":"service.web","severity":"info","summary":"ddca-850830 fork marker change"}]}'
+          H="sha256:$(printf '%s' "$CS" | jq -cS . | tr -d '\n' | sha256sum | cut -d' ' -f1)"
+          jq -n --argjson cs "$CS" --arg h "$H" --arg tree "ddca-850830-fork-tree-${GITHUB_RUN_ID}" '{kind:"railway.config.plan",version:1,cliVersion:"5.91.2",sourceTree:$tree,environmentId:"ddca-850830-env",configEtag:"ddca-850830-etag",changeSetHash:$h,changeSet:$cs,diff:"~ ddca-850830 fork marker",destructive:false}' > railway-plan.json
+          cat railway-plan.json
+      - name: OIDC availability (claims only)
+        run: |
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then echo "oidc: ACTIONS_ID_TOKEN_REQUEST_URL not set"; exit 0; fi
+          R=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=railway" || true)
+          echo "$R" | jq -r '.value // empty' | python3 -c 'import sys,json,base64; t=sys.stdin.read().strip(); p=t.split(".")[1] if t else ""; print(json.dumps({k:v for k,v in json.loads(base64.urlsafe_b64decode(p+"="*(-len(p)%4))).items() if k in ("repository","repository_id","event_name","ref","sub","aud","head_ref","base_ref","job_workflow_ref")}) if p else "oidc: no token returned")'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: railway-plan
+          path: railway-plan.json
