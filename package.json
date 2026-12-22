@@ -1,0 +1,8 @@
+{
+  "name": "ddca-850830",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "railway": "3.26.0"
+  }
+}
